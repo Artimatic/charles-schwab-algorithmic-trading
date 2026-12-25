@@ -1784,7 +1784,7 @@ class BacktestService {
     recommendations.vwma = AlgoService.checkVwma(price, indicator.vwma, indicator.sma10, indicator.sma50);
 
     recommendations.mfiDivergence = AlgoService.checkMfiDivergence(allIndicators);
-    recommendations.mfiDivergence2 = AlgoService.checkMfiDivergence2(allIndicators);
+    recommendations.mfiDivergence2 = AlgoService.checkPivotDivergence(allIndicators);
     recommendations.mfiTrade = AlgoService.checkMfiTrade(allIndicators);
     recommendations.flagPennant = AlgoService.checkFlagPennant(indicator);
     recommendations.breakSupport = AlgoService.checkSupport(indicator);

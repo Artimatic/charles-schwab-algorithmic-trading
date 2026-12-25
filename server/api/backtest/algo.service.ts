@@ -139,11 +139,11 @@ class AlgoService {
     return indicators.reduce(
       (previous, current) => {
         if (current.recommendation.mfi === DaytradeRecommendation.Bearish) {
-          previous.mfi = DaytradeRecommendation.Bullish;
+          previous.mfi = DaytradeRecommendation.Bearish;
         } else if (
           current.recommendation.mfi === DaytradeRecommendation.Bullish
         ) {
-          previous.mfi = DaytradeRecommendation.Bearish;
+          previous.mfi = DaytradeRecommendation.Bullish;
         }
 
         if (current.bband80 && current.bband80[1] && current.bband80[1][0]) {
@@ -162,12 +162,12 @@ class AlgoService {
           previous.lastClose < current.close &&
           previous.lastMfi > current.mfiLeft
         ) {
-          previous.divergent = DaytradeRecommendation.Bullish;
+          previous.divergent = DaytradeRecommendation.Bearish;
         } else if (
           previous.lastClose > current.close &&
           previous.lastMfi < current.mfiLeft
         ) {
-          previous.divergent = DaytradeRecommendation.Bearish;
+          previous.divergent = DaytradeRecommendation.Bullish;
         }
         previous.lastClose = current.close;
         previous.lastMfi = current.mfiLeft;
@@ -224,7 +224,7 @@ class AlgoService {
           );
           if (change > 0 && change < 0.15) {
             previous.recommendation = DaytradeRecommendation.Bullish;
-          } else if (change < 0 && change < 0.15) {
+          } else if (change < 0 && change > -0.15) {
             previous.recommendation = DaytradeRecommendation.Bearish;
           }
         }
@@ -238,67 +238,51 @@ class AlgoService {
     ).recommendation;
   }
 
-  checkMfiDivergence2(indicators: Indicators[]): DaytradeRecommendation {
-    if (!indicators.length) {
-      return DaytradeRecommendation.Neutral;
-    }
-    return indicators.reduce(
-      (previous, current) => {
-        try {
-          if (
-            current.recommendation.mfiLow === DaytradeRecommendation.Bullish ||
-            current.recommendation.mfiLow === DaytradeRecommendation.Bearish
-          ) {
-            previous.mfiLow = current.recommendation.mfiLow;
-          }
-
-          if (current.bband80 && current.bband80[1] && current.bband80[1][0]) {
-            const change = DecisionService.getPercentChange(
-              current.close,
-              current.bband80[1][0],
-            );
-            if (change > 0 && change < 0.15) {
-              previous.bband = DaytradeRecommendation.Bullish;
-            } else if (change < 0 && change < 0.15) {
-              previous.bband = DaytradeRecommendation.Bearish;
-            }
-          }
-
-          if (current.open > current.close) {
-            previous.downCloseCount++;
-          } else {
-            previous.upCloseCount++;
-          }
-
-          if (
-            previous.upCloseCount < previous.downCloseCount &&
-            previous.bband === DaytradeRecommendation.Bearish &&
-            previous.mfiLow === DaytradeRecommendation.Bearish
-          ) {
-            previous.recommendation = DaytradeRecommendation.Bearish;
-          } else if (
-            previous.upCloseCount > previous.downCloseCount &&
-            previous.bband === DaytradeRecommendation.Bullish &&
-            previous.mfiLow === DaytradeRecommendation.Bullish
-          ) {
-            previous.recommendation = DaytradeRecommendation.Bullish;
-          }
-        } catch (error) {
-          console.log(current);
-          throw new Error(`checkMfiDivergenceError ${error}`);
+  checkPivotDivergence(
+    bars: Indicators[],
+    k = 3,
+    maxGap = 30,
+    maxAge = 5,
+  ): DaytradeRecommendation {
+    // Indexes of the two latest swing points, newest first
+    const swings = (price: (b: Indicators) => number) => {
+      const found: number[] = [];
+      for (let i = bars.length - 1 - k; i >= k && found.length < 2; i--) {
+        const p = price(bars[i]);
+        if (
+          bars.slice(i - k, i).every((b) => p < price(b)) &&
+          bars.slice(i + 1, i + k + 1).every((b) => p <= price(b))
+        ) {
+          found.push(i);
         }
-        return previous;
-      },
-      {
-        mfiLow: DaytradeRecommendation.Neutral,
-        bband: DaytradeRecommendation.Neutral,
-        downCloseCount: 0,
-        upCloseCount: 0,
-        recommendation: DaytradeRecommendation.Neutral,
-      },
-    ).recommendation;
-  }
+      }
+      return found;
+    };
 
+    const diverges = (
+      [recent, prior]: number[],
+      price: (b: Indicators) => number,
+    ) =>
+      prior !== undefined &&
+      bars.length - 1 - recent <= k + maxAge && // still fresh
+      recent - prior <= maxGap && // swings are related
+      price(bars[recent]) < price(bars[prior]) && // new price extreme
+      (price(bars[recent]) < 0 ? -1 : 1) *
+        (bars[recent].mfiLeft - bars[prior].mfiLeft) >
+        0; // MFI disagrees
+
+    const low = (b: Indicators) => b.low;
+    const negHigh = (b: Indicators) => -b.high; // lets highs reuse the low logic
+
+    const bull = diverges(swings(low), low);
+    const bear = diverges(swings(negHigh), negHigh);
+
+    if (bull === bear) return DaytradeRecommendation.Neutral;
+    return bull
+      ? DaytradeRecommendation.Bullish
+      : DaytradeRecommendation.Bearish;
+  }
+  
   checkSupport(indicator: Indicators): DaytradeRecommendation {
     if (
       indicator.high > indicator.support[0] &&
